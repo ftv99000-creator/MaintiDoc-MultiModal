@@ -10,3 +10,5 @@ CLIP_MODEL, CLIP_DIM = "clip-ViT-B-32", 512            # images
 LLM_MODEL = os.getenv("LLM_MODEL", "qwen2.5:7b")       # génération + tool calling
 VLM_MODEL = os.getenv("VLM_MODEL", "qwen2.5vl:3b")     # légendes d'images
 IMG_DIR = "data/images"
+# --- Étape 3 : MCP / GMAO simulée ---
+CMMS_SERVER = "mcp_servers/cmms_server.py"   # serveur MCP stdio lancé par l'agent

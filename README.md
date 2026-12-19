@@ -2,7 +2,7 @@
 
 Assistant documentaire destiné aux techniciens de maintenance. Il exploite des manuels techniques (texte, tableaux, schémas, photos) pour répondre à des questions avec des **références vérifiables** (fichier + page).
 
-> **État du projet : Étape 1 sur 4** — RAG agentique multimodal.
+> **État du projet : Étape 3 sur 4 (MCP / GMAO simulée)** — RAG agentique multimodal + historique des interventions + tickets avec validation humaine.
 > MaintiDoc ne pilote aucun équipement et ne remplace pas un technicien habilité.
 
 ## Fonctionnalités
@@ -99,6 +99,37 @@ Les modèles se règlent dans `config.py` ou par variables d'environnement :
 
 Pour changer le modèle d'embeddings, modifiez aussi `EMBED_DIM` (1024 pour `bge-m3`) et recréez les tables.
 
+## Étape 3 — MCP : historique GMAO et tickets
+
+L'agent dispose, en plus des outils de recherche documentaire, d'un **serveur MCP** (`mcp_servers/cmms_server.py`, transport stdio, lancé automatiquement par `agent.py`) connecté à une GMAO simulée dans le même PostgreSQL.
+
+| Outil MCP | Type | Rôle |
+| --- | --- | --- |
+| `list_equipements` | lecture | équipements connus |
+| `get_intervention_history` | lecture | historique d'un équipement |
+| `search_similar_incidents` | lecture | pannes passées similaires (tous équipements) |
+| `draft_ticket` | écriture limitée | crée un **brouillon** (sources citées obligatoires) |
+
+**Garde-fous**
+- Aucun outil de soumission/validation n'est exposé à l'agent : seul le panneau **« Tickets à valider »** de l'interface (nom du validateur obligatoire) peut passer un brouillon à `valide` ou `rejete`.
+- Un ticket sans source citée est refusé par le serveur.
+- Chaque appel d'outil et chaque décision humaine sont consignés dans la table `audit_log`.
+- Les textes de la GMAO sont traités comme des données (consigne de prompt contre l'injection d'instructions).
+- Si le serveur MCP ou la base est indisponible, l'agent continue en mode documentation seule.
+
+**Mise en route**
+```
+docker compose up -d
+pip install -r requirements.txt
+python seed_cmms.py          # schéma + données fictives (idempotent)
+python mcp_smoke_test.py     # vérifie le serveur MCP (optionnel)
+streamlit run app.py
+```
+
+Exemples : « Cette pompe vibre, a-t-on déjà vu ça sur POMPE-01 ? » puis « Prépare un ticket ».
+
+Le statut `valide` est l'état final dans cette version : il n'y a pas encore d'envoi vers une vraie GMAO. Pour en brancher une, remplacer les fonctions de `cmms_db.py` (ou appeler son API depuis `decide`).
+
 ## Réinitialiser l'index
 
 ```bash
@@ -125,7 +156,7 @@ docker compose exec db psql -U maintidoc -d maintidoc -c "DROP TABLE IF EXISTS d
 
 - [x] **Étape 1** — RAG agentique multimodal
 - [ ] **Étape 2** — Fine-tuning
-- [ ] **Étape 3** — Orchestration agentique et MCP (historique des interventions, préparation de tickets avec validation humaine)
+- [x] **Étape 3** — Orchestration agentique et MCP (historique des interventions, préparation de tickets avec validation humaine)
 - [ ] **Étape 4** — Client web, Telegram/Discord, sécurité et déploiement
 
 ## Licence

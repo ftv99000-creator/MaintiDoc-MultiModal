@@ -9,3 +9,5 @@ ollama
 langchain
 langchain-ollama
 streamlit
+mcp
+langchain-mcp-adapters
