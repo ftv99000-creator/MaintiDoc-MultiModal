@@ -14,6 +14,7 @@ Important : un serveur stdio ne doit jamais écrire sur stdout (réservé au pro
 """
 import functools
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -119,6 +120,14 @@ def draft_ticket(equipement_id: str, titre: str, description: str, sources: list
     sources = [s.strip()[:200] for s in sources if s and s.strip()][:20]
     if not sources:
         return _err("Au moins une source citée est obligatoire pour préparer un ticket.")
+    # Refuse une intervention inventée ou appartenant à un autre équipement
+    valides = {r["id"] for r in db.history(equipement_id, None, 1000)}
+    for s in sources:
+        if "gmao" in s.lower():
+            nums = {int(n) for n in re.findall(r"#\s*(\d+)", s)}
+            if not nums or nums - valides:
+                return _err(f"Source inexistante pour {equipement_id} : {s}. Appelle get_intervention_history, "
+                            "puis recopie une référence renvoyée.")
     ticket_id = db.create_draft(equipement_id, titre, description, sources, priorite)
     return _json({
         "ticket_id": ticket_id,

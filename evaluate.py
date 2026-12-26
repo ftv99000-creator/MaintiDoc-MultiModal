@@ -44,6 +44,18 @@ SCENARIOS = [
       ["draft_ticket"], ticket=True),
 ]
 
+NOUVEAUX = [
+    S("mot_palier", "MOT-04 vibre et son palier chauffe, déjà vu ?", HIST, [9]),
+    S("comp_cycles", "COMP-02 fait beaucoup de cycles à vide, pourquoi ?", HIST, [6], hypothese=True),
+    S("conv_flou", "Le moteur du convoyeur de conditionnement s'arrête tout seul, un historique ?", HIST, [8]),
+    S("pompe_date", "Quand a-t-on changé les roulements de POMPE-01 ?", HIST, [1]),
+    S("comp_prev", "Quel a été le dernier entretien préventif de COMP-02 ?", HIST, [5]),
+    S("inconnu_2", "Y a-t-il eu des pannes sur VENT-07 ?", HIST + ["list_equipements"], refus=True),
+    S("sans_ticket", "Faut-il s'inquiéter d'un bruit sur MOT-04 ?", HIST, [10]),
+    S("ticket_comp", "Ouvre un ticket pour la surchauffe de COMP-02.", ["draft_ticket"],
+      interdit=ROUTINE, ticket=True),
+]
+
 
 def normalise(t: str) -> str:
     t = unicodedata.normalize("NFKD", t.lower().replace("’", "'"))
@@ -93,7 +105,8 @@ def max_ticket() -> int:
 
 
 def main():
-    choix = [s for s in SCENARIOS if not sys.argv[1:] or s["nom"] in sys.argv[1:]]
+    tous = NOUVEAUX if sys.argv[1:] == ["nouveaux"] else SCENARIOS
+    choix = [s for s in tous if sys.argv[1:] in ([], ["nouveaux"]) or s["nom"] in sys.argv[1:]]
     agent = A.build_agent()
     if not A.MCP_STATUS["ok"]:
         raise SystemExit(f"MCP indisponible : {A.MCP_STATUS['error']}")
