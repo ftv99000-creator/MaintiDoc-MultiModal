@@ -7,12 +7,12 @@ from stores import text_index, clip, clip_store
 SOURCES: list[dict] = []   # références collectées pendant une question (affichées dans l'UI)
 
 
-def _fmt(nodes) -> str:
+def _fmt(nodes, longueur: int = 1200) -> str:
     lines = []
     for n in nodes:
         m = n.metadata
         SOURCES.append(m)
-        lines.append(f"[{m.get('source')} p.{m.get('page')} | {m.get('type')}]\n{n.get_content()[:1200]}")
+        lines.append(f"[{m.get('source')} p.{m.get('page')} | {m.get('type')}]\n{n.get_content()[:longueur]}")
     return "\n\n---\n\n".join(lines) or "Aucun résultat."
 
 
@@ -32,7 +32,8 @@ def search_text(query: str) -> str:
 @tool
 def search_tables(query: str) -> str:
     """Recherche dans les tableaux (valeurs, spécifications, résultats chiffrés, comparatifs)."""
-    return _fmt(_search(query, 3, "table"))
+    # Un tableau sans bordures n'est pas détecté à l'extraction : ses valeurs ne sont que dans le texte
+    return _fmt(_search(query, 3, "table") + _search(query, 3, "text"), longueur=1500)
 
 
 @tool
