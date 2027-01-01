@@ -86,6 +86,9 @@ Exemples de questions :
 | `stores.py` | Connexions pgvector, modèles d'embeddings et CLIP |
 | `config.py` | Paramètres (modèles, base de données) |
 | `docker-compose.yml` | PostgreSQL + pgvector |
+| `make_dataset.py`, `dataset/` | Jeu d'entraînement du fine-tuning |
+| `Modelfile` | Import du modèle fine-tuné dans Ollama |
+| `evaluate.py` | Évaluation de l'agent (comparaison de modèles) |
 
 ## Configuration
 
@@ -98,6 +101,28 @@ Les modèles se règlent dans `config.py` ou par variables d'environnement :
 | `PGHOST`, `PGPORT` | `localhost`, `5432` | Connexion PostgreSQL |
 
 Pour changer le modèle d'embeddings, modifiez aussi `EMBED_DIM` (1024 pour `bge-m3`) et recréez les tables.
+
+## Étape 2 — Modèle fine-tuné
+
+`Qwen2.5-7B-Instruct` a été affiné (LoRA, Unsloth, Google Colab) sur `dataset/`, puis fusionné et exporté en GGUF `Q4_K_M` (4,7 Go). Les poids ne sont pas versionnés.
+
+1. Copier `maintidoc.gguf` dans `models/`. Ollama en fait sa propre copie : prévoir environ 10 Go libres pendant l'import.
+2. Créer le modèle : `ollama create maintidoc -f Modelfile`. Une fois le modèle créé, le fichier de `models/` peut être supprimé.
+3. Lancer l'application avec ce modèle (PowerShell) :
+
+```powershell
+$env:LLM_MODEL = "maintidoc"
+streamlit run app.py
+```
+
+Ollama (testé en 0.40) n'accepte plus les adaptateurs LoRA (`ADAPTER`) : il faut le GGUF fusionné, pas `adapter_model.safetensors`.
+
+**Comparer au modèle de base** : lancer les deux séries avec `LLM_MODEL` à `qwen2.5:7b`, puis à `maintidoc`. Les résultats vont dans `eval_results/`.
+
+```powershell
+python evaluate.py
+python evaluate.py nouveaux
+```
 
 ## Étape 3 — MCP : historique GMAO et tickets
 
@@ -155,7 +180,7 @@ docker compose exec db psql -U maintidoc -d maintidoc -c "DROP TABLE IF EXISTS d
 ## Feuille de route
 
 - [x] **Étape 1** — RAG agentique multimodal
-- [ ] **Étape 2** — Fine-tuning
+- [ ] **Étape 2** — Fine-tuning (entraînement fait ; import dans Ollama et comparaison au modèle de base à faire)
 - [x] **Étape 3** — Orchestration agentique et MCP (historique des interventions, préparation de tickets avec validation humaine)
 - [ ] **Étape 4** — Client web, Telegram/Discord, sécurité et déploiement
 

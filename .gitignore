@@ -4,3 +4,7 @@ __pycache__/
 
 data/
 eval_results/
+
+# Poids du modèle fine-tuné (plusieurs Go)
+models/
+*.gguf

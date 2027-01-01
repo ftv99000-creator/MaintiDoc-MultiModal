@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 import sys
 import threading
 from pathlib import Path
@@ -58,7 +59,31 @@ threading.Thread(target=_LOOP.run_forever, name="maintidoc-asyncio", daemon=True
 
 
 def _run(coro, timeout: float = 900):
-    return asyncio.run_coroutine_threadsafe(coro, _LOOP).result(timeout)
+    futur = asyncio.run_coroutine_threadsafe(coro, _LOOP)
+    try:
+        return futur.result(timeout)
+    finally:
+        futur.cancel()  # sans effet si terminé ; sinon la génération expirée bloquerait les questions suivantes
+
+
+_NIVEAU = r"(basse|normale|haute|critique)"
+_PRIORITE = re.compile(rf"priorit[ée]\s*(?::|est|en)?\s*{_NIVEAU}\b|\b{_NIVEAU}\s+priorit[ée]", re.IGNORECASE)
+
+
+def priorite_demandee(question: str) -> str | None:
+    """Priorité écrite par l'utilisateur (« en priorité haute »), sinon None."""
+    m = _PRIORITE.search(question)
+    return (m[1] or m[2]).lower() if m else None
+
+
+async def _imposer_priorite(request, handler):
+    """La priorité écrite par l'utilisateur l'emporte : le modèle oublie souvent de la transmettre."""
+    if request.name == "draft_ticket" and request.runtime is not None:
+        questions = [m for m in request.runtime.state["messages"] if m.type == "human"]
+        prio = priorite_demandee(str(questions[-1].content)) if questions else None
+        if prio:
+            request = request.override(args={**request.args, "priorite": prio})
+    return await handler(request)
 
 
 def _mcp_client() -> MultiServerMCPClient:
@@ -69,7 +94,7 @@ def _mcp_client() -> MultiServerMCPClient:
             "args": [str(ROOT / C.CMMS_SERVER)],
             "env": dict(os.environ),   # propage PGHOST/PGPORT au serveur
         }
-    })
+    }, tool_interceptors=[_imposer_priorite])
 
 
 def build_agent():
@@ -80,7 +105,8 @@ def build_agent():
         MCP_STATUS.update(ok=True, tools=[t.name for t in mcp_tools], error=None)
     except Exception as e:  # noqa: BLE001 — l'agent documentaire reste utilisable sans GMAO
         MCP_STATUS.update(ok=False, tools=[], error=f"{type(e).__name__}: {e}")
-    llm = ChatOllama(model=C.LLM_MODEL, temperature=0)
+    # num_predict : borne une génération qui ne s'arrêterait pas
+    llm = ChatOllama(model=C.LLM_MODEL, temperature=0, num_predict=1500)
     return create_agent(llm, tools, system_prompt=SYSTEM)
 
 
