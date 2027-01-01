@@ -50,7 +50,8 @@ cd maintidoc
 docker compose up -d
 
 # 2. Modèles Ollama
-ollama pull qwen2.5:7b        # LLM (ou qwen2.5:3b si peu de RAM)
+# LLM par défaut : maintidoc, à créer depuis le GGUF (voir « Étape 2 »)
+ollama pull qwen2.5:7b        # alternative sans le GGUF (ou qwen2.5:3b) : définir LLM_MODEL
 ollama pull qwen2.5vl:3b      # légendes d'images et description de photos
 
 # 3. Dépendances Python
@@ -96,7 +97,7 @@ Les modèles se règlent dans `config.py` ou par variables d'environnement :
 
 | Variable | Défaut | Description |
 |---|---|---|
-| `LLM_MODEL` | `qwen2.5:7b` | LLM de génération (doit gérer les appels d'outils) |
+| `LLM_MODEL` | `maintidoc` | LLM de génération (doit gérer les appels d'outils) |
 | `VLM_MODEL` | `qwen2.5vl:3b` | Modèle de vision |
 | `PGHOST`, `PGPORT` | `localhost`, `5432` | Connexion PostgreSQL |
 
@@ -108,12 +109,14 @@ Pour changer le modèle d'embeddings, modifiez aussi `EMBED_DIM` (1024 pour `bge
 
 1. Copier `maintidoc.gguf` dans `models/`. Ollama en fait sa propre copie : prévoir environ 10 Go libres pendant l'import.
 2. Créer le modèle : `ollama create maintidoc -f Modelfile`. Une fois le modèle créé, le fichier de `models/` peut être supprimé.
-3. Lancer l'application avec ce modèle (PowerShell) :
+3. Lancer l'application : `maintidoc` est le modèle par défaut. Pour revenir au modèle de base (PowerShell) :
 
 ```powershell
-$env:LLM_MODEL = "maintidoc"
+$env:LLM_MODEL = "qwen2.5:7b"
 streamlit run app.py
 ```
+
+Résultats à contexte égal (8192 tokens) : 21/22 scénarios GMAO réussis, contre 18/22 pour `qwen2.5:7b`. Sur 5 questions documentaires, 3 réponses justes pour chacun, mais `maintidoc` cite moins souvent la page (3/5 contre 5/5).
 
 Ollama (testé en 0.40) n'accepte plus les adaptateurs LoRA (`ADAPTER`) : il faut le GGUF fusionné, pas `adapter_model.safetensors`.
 
@@ -167,7 +170,7 @@ docker compose exec db psql -U maintidoc -d maintidoc -c "DROP TABLE IF EXISTS d
 |---|---|
 | `model '...' not found (404)` | Modèle non téléchargé : `ollama pull <modèle>` |
 | `unable to allocate ... buffer (500)` | RAM insuffisante : utiliser un modèle plus petit (3B), fermer d'autres applications |
-| Résultats en double | Document indexé plusieurs fois : réinitialiser l'index (voir ci-dessus) |
+| Résultats en double | Réindexer le PDF sous le même nom de fichier : l'ancienne version est remplacée |
 | Schéma introuvable | Les figures vectorielles sont détectées par heuristique ; vérifier le dossier `data/images` |
 
 ## Limites connues
@@ -180,7 +183,7 @@ docker compose exec db psql -U maintidoc -d maintidoc -c "DROP TABLE IF EXISTS d
 ## Feuille de route
 
 - [x] **Étape 1** — RAG agentique multimodal
-- [ ] **Étape 2** — Fine-tuning (entraînement fait ; import dans Ollama et comparaison au modèle de base à faire)
+- [x] **Étape 2** — Fine-tuning (Qwen2.5-7B, LoRA)
 - [x] **Étape 3** — Orchestration agentique et MCP (historique des interventions, préparation de tickets avec validation humaine)
 - [ ] **Étape 4** — Client web, Telegram/Discord, sécurité et déploiement
 

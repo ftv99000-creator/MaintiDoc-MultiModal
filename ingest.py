@@ -7,7 +7,16 @@ from llama_index.core import Document, StorageContext, VectorStoreIndex
 from llama_index.core.node_parser import SentenceSplitter
 from llama_index.core.schema import TextNode
 import config as C
+from cmms_db import cursor
 from stores import embed_model, clip, text_store, clip_store
+
+TABLES = ("data_text_chunks", "data_clip_images")
+
+
+def _est_fond(dessin: dict, page) -> bool:
+    """Rectangle simple couvrant presque toute la page (fond ou cadre, ex. export Google Docs) : pas un schéma."""
+    items = dessin["items"]
+    return len(items) == 1 and items[0][0] == "re" and abs(dessin["rect"] & page.rect) > 0.8 * abs(page.rect)
 
 
 def parse_pdf(pdf_path: str):
@@ -35,7 +44,8 @@ def parse_pdf(pdf_path: str):
             p = out / f"{pdf.stem}_p{pno}_img{ii}.png"; pix.save(p)
             images.append({**meta, "image_path": str(p)})
         # 2) figures vectorielles (schémas, ex. architecture du Transformer)
-        for di, bbox in enumerate(page.cluster_drawings()):
+        dessins = [d for d in page.get_drawings() if not _est_fond(d, page)]
+        for di, bbox in enumerate(page.cluster_drawings(drawings=dessins) if dessins else []):
             if bbox.width > 120 and bbox.height > 120:
                 p = out / f"{pdf.stem}_p{pno}_fig{di}.png"
                 page.get_pixmap(clip=bbox, dpi=150).save(p)
@@ -61,10 +71,30 @@ def caption(path: str) -> str:
         return "Figure sans description automatique."
 
 
+def _derniers_ids() -> dict[str, int]:
+    """Plus grand id de chaque table existante, pour distinguer l'ancienne version de la nouvelle."""
+    ids = {}
+    with cursor() as cur:
+        for t in TABLES:
+            cur.execute("SELECT to_regclass(%s) AS t", (t,))
+            if cur.fetchone()["t"]:
+                cur.execute(f"SELECT coalesce(max(id), 0) AS n FROM {t}")
+                ids[t] = cur.fetchone()["n"]
+    return ids
+
+
+def _supprimer_ancienne_version(source: str, ids: dict[str, int]) -> None:
+    with cursor() as cur:
+        for t, n in ids.items():
+            cur.execute(f"DELETE FROM {t} WHERE metadata_->>'source' = %s AND id <= %s", (source, n))
+
+
 def ingest_pdf(pdf_path: str, progress=lambda msg: None):
+    """Indexe un PDF. Un document du même nom déjà indexé est remplacé, une fois la nouvelle version enregistrée."""
     embed_model()
     progress("Extraction du PDF…")
     texts, tables, images = parse_pdf(pdf_path)
+    avant = _derniers_ids()
 
     progress(f"Indexation de {len(texts)} pages et {len(tables)} tableaux…")
     chunks = SentenceSplitter(chunk_size=512, chunk_overlap=64).get_nodes_from_documents(texts)
@@ -82,6 +112,7 @@ def ingest_pdf(pdf_path: str, progress=lambda msg: None):
     if clip_nodes:
         clip_store().add(clip_nodes)
         VectorStoreIndex(caption_nodes, storage_context=ctx)  # légendes interrogeables en texte
+    _supprimer_ancienne_version(pathlib.Path(pdf_path).name, avant)
     progress("Indexation terminée.")
     return {"pages": len(texts), "tables": len(tables), "images": len(images)}
 
