@@ -2,6 +2,9 @@ __pycache__/
 *.pyc
 .venv/
 
+# Secrets
+.env
+
 data/
 eval_results/
 

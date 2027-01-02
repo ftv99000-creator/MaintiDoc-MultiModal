@@ -1,8 +1,9 @@
 import asyncio
-import os
+import json
 import re
 import sys
 import threading
+from datetime import date
 from pathlib import Path
 
 from langchain.agents import create_agent
@@ -93,7 +94,7 @@ def _mcp_client() -> MultiServerMCPClient:
             "transport": "stdio",
             "command": sys.executable,
             "args": [str(ROOT / C.CMMS_SERVER)],
-            "env": dict(os.environ),   # propage PGHOST/PGPORT au serveur
+            "env": C.env_mcp(),        # accès restreint à la base
         }
     }, tool_interceptors=[_imposer_priorite])
 
@@ -106,8 +107,8 @@ def build_agent():
         MCP_STATUS.update(ok=True, tools=[t.name for t in mcp_tools], error=None)
     except Exception as e:  # noqa: BLE001 — l'agent documentaire reste utilisable sans GMAO
         MCP_STATUS.update(ok=False, tools=[], error=f"{type(e).__name__}: {e}")
-    # num_predict : borne une génération qui ne s'arrêterait pas
-    llm = ChatOllama(model=C.LLM_MODEL, temperature=0, num_predict=1500)
+    # num_predict : borne une génération qui ne s'arrêterait pas (les vraies réponses font moins de 360 tokens)
+    llm = ChatOllama(model=C.LLM_MODEL, temperature=0, num_predict=500)
     return create_agent(llm, tools, system_prompt=SYSTEM)
 
 
@@ -139,18 +140,55 @@ def _intervention_fictive(echange: list[dict], nouveaux: list) -> bool:
     return bool(ids(str(nouveaux[-1].content)) - connus)
 
 
+_PHOTO = "\n\n[Description automatique"
+_IDENTIFIANT = re.compile(r"\b[A-Z]{2,}-\d+\b")
+
+
+def _preciser_equipement(demande: str) -> str:
+    """Identifiant lu sur la photo, placé en tête de la question : sinon le modèle répond souvent de mémoire,
+    sans consulter la GMAO."""
+    question, _, photo = demande.partition(_PHOTO)
+    ids = set(_IDENTIFIANT.findall(photo))
+    return f"{ids.pop()} : {demande}" if len(ids) == 1 and not _IDENTIFIANT.search(question) else demande
+
+
+def _interrompue(nouveaux: list) -> bool:
+    """La génération a atteint sa limite : le modèle tournait en boucle, le texte est inutilisable."""
+    return nouveaux[-1].response_metadata.get("done_reason") == "length"
+
+
+def _interventions_trouvees(nouveaux: list) -> str:
+    """Présente l'historique déjà obtenu par l'outil, sans passer par le modèle."""
+    fiches = []
+    for m in nouveaux:
+        if m.type == "tool" and m.name == "get_intervention_history":
+            texte = m.content if isinstance(m.content, str) else "".join(b.get("text", "") for b in m.content)
+            try:
+                lignes = json.loads(texte)
+            except ValueError:
+                continue
+            fiches = [f"{x['reference_a_citer']} du {date.fromisoformat(x['date']):%d/%m/%Y}\n- Symptôme : {x['symptome']}\n"
+                      f"- Cause enregistrée : {x['cause']}\n- Action : {x['action']}" for x in lignes if isinstance(x, dict)]
+    if not fiches:
+        return "⚠️ Le modèle n'a pas réussi à rédiger sa réponse. Reformulez la question, si possible avec l'identifiant de l'équipement."
+    return "Le modèle n'a pas réussi à rédiger sa réponse. Voici les interventions trouvées dans la GMAO :\n\n" + "\n\n".join(fiches)
+
+
 def executer(agent, echange: list[dict]) -> list:
     """Messages produits par l'agent pour la dernière question ; le dernier est la réponse."""
     def lancer(messages):
         return _run(agent.ainvoke({"messages": messages}))["messages"]
 
+    echange = [*echange[:-1], {**echange[-1], "content": _preciser_equipement(echange[-1]["content"])}]
     complet = lancer(echange)
-    if _intervention_fictive(echange, complet[len(echange):]):
+    if _interrompue(complet) or _intervention_fictive(echange, complet[len(echange):]):
         rappel = ("Ne réponds pas de mémoire. Appelle d'abord get_intervention_history avec l'identifiant de l'équipement, puis "
                   "search_text pour la documentation, et ne cite que ce que ces outils renvoient. Si l'information demandée n'y "
                   f"est pas, dis-le clairement.\n\nDemande : {echange[-1]['content']}")
         complet = lancer([*complet[:-1], {"role": "user", "content": rappel}])
-        if _intervention_fictive(echange, complet[len(echange):]):
+        if _interrompue(complet):
+            complet[-1].content = _interventions_trouvees(complet[len(echange):])
+        elif _intervention_fictive(echange, complet[len(echange):]):
             complet[-1].content = ("⚠️ Réponse non affichée : elle citait une intervention introuvable dans la GMAO. "
                                    "Précisez l'identifiant de l'équipement (par exemple POMPE-01) et reformulez la question.")
     if _ticket_fictif(echange, complet[len(echange):]):
@@ -195,11 +233,11 @@ def _reponse_documentaire(demande: str, passages: str) -> str:
 def _completer(echange: list[dict], nouveaux: list) -> list:
     """Ajoute ce que le modèle oublie : la documentation quand la question porte dessus, et l'absence de ticket."""
     demande = echange[-1]["content"]
-    question = demande.split("\n\n[Description automatique")[0]
+    question = demande.split(_PHOTO)[0]
     outils = {m.name for m in nouveaux if m.type == "tool"}
     ajouts = []
     if _DOCUMENTAIRE.search(question) and not any(o.startswith("search_") and o != "search_similar_incidents" for o in outils):
-        ids = " ".join(dict.fromkeys(re.findall(r"\b[A-Z]{2,}-\d+\b", demande)))
+        ids = " ".join(dict.fromkeys(_IDENTIFIANT.findall(demande)))
         requete = f"{question} {ids}".strip()
         passages = extraits(requete)
         ajouts.append(f"**D'après la documentation :** {_reponse_documentaire(demande, passages)}")
@@ -209,8 +247,11 @@ def _completer(echange: list[dict], nouveaux: list) -> list:
                     ToolMessage(passages, name="search_tables", tool_call_id="documentation"), nouveaux[-1]]
     if _DEMANDE_TICKET.search(question) and "draft_ticket" not in outils and "Aucun ticket n'a été créé" not in str(nouveaux[-1].content):
         ajouts.append("Aucun ticket n'a été préparé. Pour en créer un, écrivez par exemple « Prépare un ticket en priorité haute ».")
+    # formule apprise au fine-tuning, avant les rôles : seul un responsable valide
+    texte = re.sub(r"\bun technicien( doit (?:le |la )?valider)", r"un responsable\1", str(nouveaux[-1].content))
     if ajouts:
-        nouveaux[-1].content = "\n\n".join([str(nouveaux[-1].content).strip(), *ajouts])
+        texte = "\n\n".join([texte.strip(), *ajouts])
+    nouveaux[-1].content = texte
     return nouveaux
 
 

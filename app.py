@@ -2,6 +2,7 @@ import pathlib, tempfile
 import streamlit as st
 import tools
 import agent as agent_mod
+import auth
 import cmms_db
 import config as C
 from agent import build_agent, ask
@@ -18,7 +19,7 @@ def get_agent():
 @st.cache_resource
 def init_cmms():
     try:
-        cmms_db.init_schema()
+        auth.init_schema()
         return None
     except Exception as e:  # noqa: BLE001
         return f"{type(e).__name__}: {e}"
@@ -32,10 +33,32 @@ def avec_photo(m: dict) -> str:
 
 
 db_error = init_cmms()
+if db_error:
+    st.error(f"Base de données indisponible : {db_error}. Lancez « python gerer.py init ».")
+    st.stop()
+if "utilisateur" not in st.session_state:
+    with st.form("connexion"):
+        nom = st.text_input("Nom")
+        mdp = st.text_input("Mot de passe", type="password")
+        if st.form_submit_button("Se connecter"):
+            try:
+                u = auth.verifier(nom, mdp)
+            except auth.TropEssais:
+                st.error("Trop d'essais. Réessayez dans 15 minutes.")
+            else:
+                if u:
+                    st.session_state.utilisateur = u
+                    st.rerun()
+                st.error("Nom ou mot de passe incorrect.")
+    st.caption("Créer un compte : python gerer.py utilisateur NOM responsable")
+    st.stop()
+utilisateur = st.session_state.utilisateur
+responsable = utilisateur["role"] == "responsable"
 get_agent()  # construit l'agent dès le démarrage : l'état de la connexion MCP est ainsi connu pour la barre latérale
 
 with st.sidebar:
-    pdf = st.file_uploader("Document PDF", type="pdf")
+    st.caption(f"{utilisateur['nom']} ({utilisateur['role']})")
+    pdf = st.file_uploader("Document PDF", type="pdf") if responsable else None
     if pdf and st.button("Indexer le document"):
         p = pathlib.Path(tempfile.gettempdir()) / pdf.name
         p.write_bytes(pdf.getvalue())
@@ -99,7 +122,9 @@ with st.sidebar:
     else:
         st.warning("GMAO indisponible (mode documentation seule). "
                    + (db_error or agent_mod.MCP_STATUS["error"] or "Raison inconnue."))
-    user = st.text_input("Votre nom (requis pour valider)", key="validator")
+    user = utilisateur["nom"]
+    if not responsable:
+        st.caption("Seul un responsable peut valider ou rejeter un ticket.")
     if not db_error:
         drafts = cmms_db.list_tickets("brouillon")
         if not drafts:
@@ -116,19 +141,13 @@ with st.sidebar:
                     st.caption(f"• {src}")
                 motif = st.text_input("Motif (si rejet)", key=f"mo{t['id']}")
                 c1, c2 = st.columns(2)
-                if c1.button("✅ Valider", key=f"ok{t['id']}"):
-                    if not user.strip():
-                        st.error("Saisissez votre nom pour valider.")
-                    else:
-                        cmms_db.update_draft(t["id"], titre, desc, prio, user)
-                        cmms_db.decide(t["id"], "valide", user)
-                        st.rerun()
-                if c2.button("❌ Rejeter", key=f"ko{t['id']}"):
-                    if not user.strip():
-                        st.error("Saisissez votre nom pour rejeter.")
-                    else:
-                        cmms_db.decide(t["id"], "rejete", user, motif or None)
-                        st.rerun()
+                if c1.button("✅ Valider", key=f"ok{t['id']}", disabled=not responsable) and responsable:
+                    cmms_db.update_draft(t["id"], titre, desc, prio, user)
+                    cmms_db.decide(t["id"], "valide", user)
+                    st.rerun()
+                if c2.button("❌ Rejeter", key=f"ko{t['id']}", disabled=not responsable) and responsable:
+                    cmms_db.decide(t["id"], "rejete", user, motif or None)
+                    st.rerun()
         with st.expander("Historique des décisions"):
             done = cmms_db.list_tickets("valide") + cmms_db.list_tickets("rejete")
             for t in sorted(done, key=lambda x: x["decide_le"], reverse=True)[:15]:

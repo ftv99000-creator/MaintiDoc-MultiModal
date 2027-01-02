@@ -6,12 +6,13 @@ un brouillon se crée sans être validé, et les erreurs sont gérées propremen
 """
 import asyncio
 import json
-import os
 import sys
 from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+
+import config as C
 
 SERVER = str(Path(__file__).parent / "mcp_servers" / "cmms_server.py")
 EXPECTED = {"list_equipements", "get_intervention_history", "search_similar_incidents", "draft_ticket"}
@@ -23,7 +24,7 @@ async def call(s, name, **args):
 
 
 async def main():
-    params = StdioServerParameters(command=sys.executable, args=[SERVER], env=dict(os.environ))
+    params = StdioServerParameters(command=sys.executable, args=[SERVER], env=C.env_mcp())
     async with stdio_client(params) as (r, w):
         async with ClientSession(r, w) as s:
             await s.initialize()

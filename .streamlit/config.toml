@@ -1,0 +1,6 @@
+[server]
+address = "127.0.0.1"   # accessible depuis ce PC uniquement
+maxUploadSize = 50
+
+[browser]
+gatherUsageStats = false

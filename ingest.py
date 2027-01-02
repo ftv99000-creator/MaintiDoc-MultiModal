@@ -62,11 +62,12 @@ def _reduire(path: str, cote: int = 1000) -> bytes:
     return tampon.getvalue()
 
 
-def _vlm(prompt: str, path: str) -> str:
+def _vlm(prompt: str, path: str, garder: str | int = "30s") -> str:
     r = ollama.chat(
         model=C.VLM_MODEL,
         messages=[{"role": "user", "content": prompt, "images": [_reduire(path)]}],
         options={"num_ctx": 2048, "num_predict": 400, "temperature": 0},  # contexte réduit = moins de RAM
+        keep_alive=garder,  # par défaut, Ollama le garde 5 min : avec le LLM, la mémoire d'un PC de 16 Go sature
     )
     return r["message"]["content"].strip()
 
@@ -134,4 +135,4 @@ def describe_photo(path: str) -> str:
                 "ou éteint (sombre).\n"
                 "Affichage : texte et valeurs lus sur les écrans.\n"
                 "Anomalies : fuite, casse ou usure visible, sinon « aucune visible ».\n"
-                "N'invente rien et n'interprète pas.", path)
+                "N'invente rien et n'interprète pas.", path, garder=0)

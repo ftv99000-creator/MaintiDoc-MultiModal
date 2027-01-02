@@ -3,9 +3,15 @@ services:
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: maintidoc
-      POSTGRES_PASSWORD: maintidoc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Lancez d'abord python gerer.py init}
       POSTGRES_DB: maintidoc
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:${PGPORT:-5432}:5432"]   # accessible depuis ce PC uniquement
     volumes: ["pgdata:/var/lib/postgresql/data"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U maintidoc -d maintidoc"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 volumes:
   pgdata:

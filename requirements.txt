@@ -11,3 +11,8 @@ langchain-ollama
 streamlit
 mcp
 langchain-mcp-adapters
+fastapi
+uvicorn
+httpx
+python-multipart
+python-dotenv

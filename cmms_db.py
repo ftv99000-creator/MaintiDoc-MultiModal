@@ -12,6 +12,7 @@ from contextlib import contextmanager
 
 import psycopg2
 import psycopg2.extras
+import psycopg2.sql
 
 import config as C
 
@@ -74,6 +75,22 @@ def cursor():
 def init_schema() -> None:
     with cursor() as cur:
         cur.execute(SCHEMA)
+
+
+def creer_role_agent(mot_de_passe: str) -> None:
+    """Rôle PostgreSQL du serveur MCP : lecture de la GMAO et création de brouillons, rien d'autre.
+    La colonne `statut` n'est pas accessible en écriture : l'agent ne peut pas valider un ticket, même en SQL."""
+    role = psycopg2.sql.Identifier(C.ROLE_AGENT)
+    with cursor() as cur:
+        cur.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (C.ROLE_AGENT,))
+        verbe = "ALTER" if cur.fetchone() else "CREATE"
+        cur.execute(psycopg2.sql.SQL(verbe + " ROLE {} LOGIN PASSWORD {}").format(role, psycopg2.sql.Literal(mot_de_passe)))
+        for droit in ("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}",
+                      "GRANT SELECT ON equipements, interventions TO {}",
+                      "GRANT SELECT (id), INSERT (equipement_id, titre, description, priorite, sources) ON tickets TO {}",
+                      "GRANT INSERT (acteur, action, details) ON audit_log TO {}",
+                      "GRANT USAGE ON SEQUENCE tickets_id_seq, audit_log_id_seq TO {}"):
+            cur.execute(psycopg2.sql.SQL(droit).format(role))
 
 
 def audit(acteur: str, action: str, details: dict | None = None) -> None:

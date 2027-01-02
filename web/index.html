@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MaintiDoc</title>
+<link rel="icon" href="icone.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main id="connexion" class="connexion" hidden>
+  <form id="form-connexion" class="carte">
+    <h1>MaintiDoc</h1>
+    <p class="discret">Assistant documentaire de maintenance</p>
+    <label>Nom <input name="nom" autocomplete="username" maxlength="60" required></label>
+    <label>Mot de passe <input name="mdp" type="password" autocomplete="current-password" maxlength="200" required></label>
+    <p class="erreur" role="alert" hidden></p>
+    <button class="principal">Se connecter</button>
+  </form>
+</main>
+
+<div id="application" hidden>
+  <header>
+    <strong>MaintiDoc</strong>
+    <nav>
+      <button id="onglet-chat" class="onglet" aria-pressed="true">Questions</button>
+      <button id="onglet-panneau" class="onglet" aria-pressed="false">Tickets <span id="nb-tickets" class="pastille" hidden></span></button>
+    </nav>
+    <span id="qui" class="discret"></span>
+    <button id="deconnexion">Se déconnecter</button>
+  </header>
+
+  <div class="colonnes">
+    <section id="chat" aria-label="Questions">
+      <div id="fil" aria-live="polite"></div>
+      <form id="form-question">
+        <p class="erreur" role="alert" hidden></p>
+        <div id="apercu" hidden><img alt="Photo jointe"><button type="button" id="retirer-photo">Retirer la photo</button></div>
+        <textarea name="texte" rows="2" maxlength="2000" placeholder="Votre question technique…" aria-label="Votre question" required></textarea>
+        <div class="actions">
+          <label class="bouton">Joindre une photo<input id="photo" type="file" accept="image/jpeg,image/png,image/webp" class="invisible"></label>
+          <button type="button" id="nouvelle">Nouvelle conversation</button>
+          <button class="principal">Envoyer</button>
+        </div>
+      </form>
+    </section>
+
+    <aside id="panneau" aria-label="Tickets et manuels">
+      <h2>Tickets à valider</h2>
+      <p id="info-role" class="discret"></p>
+      <div id="brouillons"></div>
+      <details><summary>Dernières décisions</summary><ul id="decides"></ul></details>
+      <h2>Manuels</h2>
+      <ul id="documents"></ul>
+      <label id="ajout-document" class="bouton" hidden>Ajouter un PDF<input id="pdf" type="file" accept="application/pdf" class="invisible"></label>
+      <p id="etat-document" class="discret" role="status"></p>
+      <h2>Telegram</h2>
+      <p id="etat-telegram" class="discret"></p>
+      <button id="telegram" hidden></button>
+    </aside>
+  </div>
+  <footer>MaintiDoc ne pilote aucun équipement et ne remplace pas un technicien habilité. Vérifiez les sources citées.</footer>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
