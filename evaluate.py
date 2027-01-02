@@ -124,7 +124,7 @@ def main():
             t0 = time.time()
             appels, sorties, reponse = [], [], ""
             try:
-                msgs = A._run(agent.ainvoke({"messages": [{"role": "user", "content": s["q"]}]}))["messages"]
+                msgs = A.executer(agent, [{"role": "user", "content": s["q"]}])
                 appels = [a for m in msgs for a in (getattr(m, "tool_calls", None) or [])]
                 sorties = [str(m.content) for m in msgs if m.type == "tool"]
                 reponse = str(msgs[-1].content)

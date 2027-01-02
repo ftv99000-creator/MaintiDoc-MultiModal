@@ -1,8 +1,8 @@
 """PDF -> texte / tableaux / images -> embeddings -> PGVector."""
-import base64, pathlib
+import io, pathlib
 import fitz  # PyMuPDF
 import ollama
-from PIL import Image
+from PIL import Image, ImageOps
 from llama_index.core import Document, StorageContext, VectorStoreIndex
 from llama_index.core.node_parser import SentenceSplitter
 from llama_index.core.schema import TextNode
@@ -53,11 +53,20 @@ def parse_pdf(pdf_path: str):
     return texts, tables, images
 
 
+def _reduire(path: str, cote: int = 1000) -> bytes:
+    """Image redressée et réduite : une photo de téléphone dépasserait le contexte du modèle de vision."""
+    im = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+    im.thumbnail((cote, cote))
+    tampon = io.BytesIO()
+    im.save(tampon, "PNG")
+    return tampon.getvalue()
+
+
 def _vlm(prompt: str, path: str) -> str:
     r = ollama.chat(
         model=C.VLM_MODEL,
-        messages=[{"role": "user", "content": prompt, "images": [path]}],
-        options={"num_ctx": 2048},  # contexte réduit = moins de RAM
+        messages=[{"role": "user", "content": prompt, "images": [_reduire(path)]}],
+        options={"num_ctx": 2048, "num_predict": 400, "temperature": 0},  # contexte réduit = moins de RAM
     )
     return r["message"]["content"].strip()
 
@@ -119,5 +128,10 @@ def ingest_pdf(pdf_path: str, progress=lambda msg: None):
 
 def describe_photo(path: str) -> str:
     """Décrit une photo fournie par le technicien (ex. panneau de commande)."""
-    return _vlm("Décris cette photo d'équipement : voyants (couleur, état), "
-                "écrans, étiquettes, codes lisibles. Ne devine pas ce qui est illisible.", path)
+    return _vlm("Photo d'un équipement industriel. Réponds en français, en 4 lignes courtes, sans répétition :\n"
+                "Identifiant : le repère ou le nom écrit sur l'équipement, sinon « non visible ».\n"
+                "Voyants : pour chacun, couleur exacte (vert, orange, rouge...), étiquette, et allumé (vif, lumineux) "
+                "ou éteint (sombre).\n"
+                "Affichage : texte et valeurs lus sur les écrans.\n"
+                "Anomalies : fuite, casse ou usure visible, sinon « aucune visible ».\n"
+                "N'invente rien et n'interprète pas.", path)

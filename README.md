@@ -68,8 +68,12 @@ streamlit run app.py
 
 1. Chargez un PDF dans la barre latérale, puis cliquez sur **Indexer le document**.
 2. Posez vos questions dans le chat.
-3. (Optionnel) Joignez une photo d'équipement : elle est décrite automatiquement et la description est ajoutée à la question.
+3. (Optionnel) Joignez une photo d'équipement : elle est décrite automatiquement et la description, affichée et à vérifier, est ajoutée à la question.
 4. Ouvrez **Sources consultées** pour vérifier les passages et figures utilisés.
+
+**Démonstration** : indexez `demo/manuel_fictif_POMPE-01.pdf` (document **fictif**, à ne pas utiliser sur une installation réelle), joignez `demo/photo_panneau_POMPE-01.png`, puis demandez : « Que signifie ce voyant orange ? Consulte les dernières interventions et prépare un ticket si nécessaire. »
+
+**Contrôles sur les réponses** (`agent.py`) : un ticket ou une intervention GMAO que les outils n'ont pas fournis est refusé, et la documentation est consultée d'office quand la question porte dessus et que le modèle l'a oubliée.
 
 Exemples de questions :
 - « Quelles sont les valeurs de la table de comparaison des modèles ? »
@@ -116,7 +120,7 @@ $env:LLM_MODEL = "qwen2.5:7b"
 streamlit run app.py
 ```
 
-Résultats à contexte égal (8192 tokens) : 21/22 scénarios GMAO réussis, contre 18/22 pour `qwen2.5:7b`. Sur 5 questions documentaires, 3 réponses justes pour chacun, mais `maintidoc` cite moins souvent la page (3/5 contre 5/5).
+Résultats à contexte égal (8192 tokens) : 21/22 scénarios GMAO réussis, contre 18/22 pour `qwen2.5:7b`. Sur 5 questions documentaires, 3 réponses justes pour chacun, mais `maintidoc` cite moins souvent la page (3/5 contre 5/5). Cette comparaison est antérieure aux contrôles sur les réponses ; avec eux, `maintidoc` réussit 22/22 scénarios GMAO (le modèle de base n'a pas été remesuré).
 
 Ollama (testé en 0.40) n'accepte plus les adaptateurs LoRA (`ADAPTER`) : il faut le GGUF fusionné, pas `adapter_model.safetensors`.
 

@@ -50,4 +50,9 @@ def search_images_clip(query: str) -> str:
     return _fmt(res.nodes)
 
 
+def extraits(query: str) -> str:
+    """Sélection courte (tableaux et texte) pour répondre quand l'agent n'a pas consulté la documentation."""
+    return _fmt(_search(query, 2, "table") + _search(query, 2, "text"))
+
+
 TOOLS = [search_text, search_tables, search_figures, search_images_clip]

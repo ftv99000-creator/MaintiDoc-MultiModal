@@ -3,6 +3,7 @@ import streamlit as st
 import tools
 import agent as agent_mod
 import cmms_db
+import config as C
 from agent import build_agent, ask
 from ingest import ingest_pdf, describe_photo
 
@@ -21,6 +22,13 @@ def init_cmms():
         return None
     except Exception as e:  # noqa: BLE001
         return f"{type(e).__name__}: {e}"
+
+
+def avec_photo(m: dict) -> str:
+    """Texte transmis à l'agent : le message, plus la description de la photo jointe s'il y en a une."""
+    if "photo" not in m:
+        return m["content"]
+    return f"{m['content']}\n\n[Description automatique de la photo jointe : {m['photo']}]"
 
 
 db_error = init_cmms()
@@ -47,16 +55,28 @@ if q := st.chat_input("Votre question technique…"):
     st.session_state.chat.append({"role": "user", "content": q})
     with st.chat_message("user"):
         st.markdown(q)
-    full_q = q
     if photo:
+        st.sidebar.image(photo)
+    if photo and photo.file_id != st.session_state.get("photo_decrite"):  # décrite une seule fois
         p = pathlib.Path(tempfile.gettempdir()) / photo.name
         p.write_bytes(photo.getvalue())
-        full_q += f"\n\n[Description automatique de la photo jointe : {describe_photo(str(p))}]"
-        st.sidebar.image(photo)
+        try:
+            with st.spinner("Analyse de la photo…"):
+                description = describe_photo(str(p))
+            # conservée avec le message : les questions suivantes peuvent s'y référer
+            st.session_state.chat[-1]["photo"] = description
+            st.session_state.photo_decrite = photo.file_id
+        except Exception as e:  # noqa: BLE001 — la question reste traitée sans la photo
+            st.warning(f"Photo non analysée, réponse sans en tenir compte. Vérifiez que le modèle de vision est installé "
+                       f"(`ollama pull {C.VLM_MODEL}`). Détail : {type(e).__name__}: {e}")
+    if "photo" in st.session_state.chat[-1]:
+        with st.expander("Description automatique de la photo (à vérifier)", expanded=True):
+            st.markdown(st.session_state.chat[-1]["photo"])
+    messages = [{"role": m["role"], "content": avec_photo(m)} for m in st.session_state.chat]
     tools.SOURCES.clear()
     with st.chat_message("assistant"):
         with st.spinner("Recherche…"):
-            ans = ask(get_agent(), st.session_state.chat[:-1], full_q)
+            ans = ask(get_agent(), messages[:-1], messages[-1]["content"])
         st.markdown(ans)
         with st.expander("Sources consultées"):
             seen = set()
